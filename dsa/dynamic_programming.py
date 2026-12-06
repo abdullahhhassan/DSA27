@@ -1,17 +1,3 @@
-"""Dynamic programming.
-
-The teaching arc for each problem is the same three steps, and it is worth
-making students walk all three every time:
-
-  1. **naive recursion** — obviously correct, exponentially slow
-  2. **memoised** (top-down) — same code, a cache, suddenly polynomial
-  3. **tabulated** (bottom-up) — the recursion turned inside out, O(1) space
-     where the recurrence allows it
-
-`fib_naive` versus `fib_memo` through `viz.complexity.measure` is the most
-convincing thirty seconds in the whole course — just keep n small for the
-naive one.
-"""
 
 from __future__ import annotations
 
@@ -22,80 +8,192 @@ __all__ = [
 ]
 
 
-# -- the three forms, on one problem --------------------------------------
-
-
 def fib_naive(n):
-    """Fibonacci by direct recursion. O(phi^n) — exponential.
+    if n <= 1:
+        return n
 
-    Count the calls. F(30) is roughly 2.7 million, and almost all of them
-    recompute something already known.
-    """
-    raise NotImplementedError
+    return fib_naive(n - 1) + fib_naive(n - 2)
 
 
 def fib_memo(n, cache=None):
-    """Same recursion, results cached. O(n) time, O(n) space."""
-    raise NotImplementedError
+    if cache is None:
+        cache = {}
+
+    if n <= 1:
+        return n
+
+    if n in cache:
+        return cache[n]
+
+    cache[n] = fib_memo(n - 1, cache) + fib_memo(n - 2, cache)
+
+    return cache[n]
 
 
 def fib_table(n):
-    """Bottom-up. O(n) time, O(1) space — only the last two values matter."""
-    raise NotImplementedError
+    if n <= 1:
+        return n
 
+    a = 0
+    b = 1
 
-# -- classic problems ------------------------------------------------------
+    for i in range(2, n + 1):
+        a, b = b, a + b
+
+    return b
 
 
 def grid_paths(rows, cols, blocked=()):
-    """Count paths from top-left to bottom-right moving only right or down.
+    if rows <= 0 or cols <= 0:
+        return 0
 
-    O(rows * cols). The DP table is literally the grid, so
-    `viz.draw.draw_array` on each row shows it filling in.
-    """
-    raise NotImplementedError
+    dp = []
+
+    for r in range(rows):
+        row = []
+        for c in range(cols):
+            row.append(0)
+        dp.append(row)
+
+    for r in range(rows):
+        for c in range(cols):
+            if (r, c) in blocked:
+                dp[r][c] = 0
+            elif r == 0 and c == 0:
+                dp[r][c] = 1
+            else:
+                top = dp[r - 1][c] if r > 0 else 0
+                left = dp[r][c - 1] if c > 0 else 0
+                dp[r][c] = top + left
+
+    return dp[rows - 1][cols - 1]
 
 
 def coin_change(coins, amount):
-    """Fewest coins summing to `amount`, or -1 if impossible. O(amount * len(coins)).
+    dp = [float("inf")] * (amount + 1)
+    choice = [-1] * (amount + 1)
 
-    Challenge: return the actual coins, not just the count. That means storing
-    a choice alongside each cell and walking it back — the same reconstruction
-    idea every DP problem needs.
-    """
-    raise NotImplementedError
+    dp[0] = 0
+
+    for i in range(1, amount + 1):
+        for coin in coins:
+            if coin <= i and dp[i - coin] + 1 < dp[i]:
+                dp[i] = dp[i - coin] + 1
+                choice[i] = coin
+
+    if dp[amount] == float("inf"):
+        return -1
+
+    result = []
+    current = amount
+
+    while current > 0:
+        coin = choice[current]
+        result.append(coin)
+        current -= coin
+
+    return result
 
 
 def longest_common_subsequence(a, b):
-    """Length of the LCS of two sequences. O(len(a) * len(b)).
+    m = len(a)
+    n = len(b)
 
-    Challenge: return the subsequence itself by backtracking through the table.
-    """
-    raise NotImplementedError
+    dp = []
+
+    for i in range(m + 1):
+        dp.append([0] * (n + 1))
+
+    for i in range(1, m + 1):
+        for j in range(1, n + 1):
+            if a[i - 1] == b[j - 1]:
+                dp[i][j] = dp[i - 1][j - 1] + 1
+            else:
+                dp[i][j] = max(dp[i - 1][j], dp[i][j - 1])
+
+    result = []
+    i = m
+    j = n
+
+    while i > 0 and j > 0:
+        if a[i - 1] == b[j - 1]:
+            result.append(a[i - 1])
+            i -= 1
+            j -= 1
+        elif dp[i - 1][j] >= dp[i][j - 1]:
+            i -= 1
+        else:
+            j -= 1
+
+    result.reverse()
+
+    return result
 
 
 def edit_distance(a, b):
-    """Minimum insert/delete/replace operations turning `a` into `b`.
+    m = len(a)
+    n = len(b)
 
-    O(len(a) * len(b)). This is what spell checkers and `diff` are built on.
-    """
-    raise NotImplementedError
+    dp = []
+
+    for i in range(m + 1):
+        dp.append([0] * (n + 1))
+
+    for i in range(m + 1):
+        dp[i][0] = i
+
+    for j in range(n + 1):
+        dp[0][j] = j
+
+    for i in range(1, m + 1):
+        for j in range(1, n + 1):
+            if a[i - 1] == b[j - 1]:
+                dp[i][j] = dp[i - 1][j - 1]
+            else:
+                dp[i][j] = 1 + min(
+                    dp[i - 1][j],
+                    dp[i][j - 1],
+                    dp[i - 1][j - 1]
+                )
+
+    return dp[m][n]
 
 
 def knapsack_01(weights, values, capacity):
-    """Maximum value within `capacity`, each item taken at most once.
+    n = len(weights)
 
-    O(len(items) * capacity) — "pseudo-polynomial", because it is linear in
-    the *value* of capacity, not in the number of bits used to write it. A
-    genuinely useful distinction to raise here.
-    """
-    raise NotImplementedError
+    dp = []
+
+    for i in range(n + 1):
+        dp.append([0] * (capacity + 1))
+
+    for i in range(1, n + 1):
+        weight = weights[i - 1]
+        value = values[i - 1]
+
+        for w in range(capacity + 1):
+            dp[i][w] = dp[i - 1][w]
+
+            if weight <= w:
+                dp[i][w] = max(
+                    dp[i][w],
+                    value + dp[i - 1][w - weight]
+                )
+
+    return dp[n][capacity]
 
 
 def longest_increasing_subsequence(values):
-    """Length of the longest strictly increasing subsequence.
+    n = len(values)
 
-    O(n^2) with the obvious DP. Challenge: O(n log n) using `lower_bound` from
-    `dsa.searching` — a satisfying payoff for having written it earlier.
-    """
-    raise NotImplementedError
+    if n == 0:
+        return 0
+
+    dp = [1] * n
+
+    for i in range(n):
+        for j in range(i):
+            if values[j] < values[i]:
+                dp[i] = max(dp[i], dp[j] + 1)
+
+    return max(dp)
