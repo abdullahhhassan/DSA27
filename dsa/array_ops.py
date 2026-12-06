@@ -1,138 +1,142 @@
-"""Array operations — Week 2, where complexity meets its first structure.
-
-Every function here works on the course `Array` (`dsa/array.py`): fixed size,
-O(1) indexing, and nothing else. No slicing, no `append`, no `insert`, no
-converting to a `list` and back. You move the elements yourself, one index at a
-time — which is exactly how you learn what each operation costs.
-
-Several functions work on a **partly filled** array: `size` says how many slots,
-counting from index 0, hold real data. The rest are free. This is the
-"capacity versus size" split that a dynamic array (Week 4) is built on.
-
-    arr = Array(5)          # capacity 5
-    size = 0                # nothing in use yet
-    size = insert_at(arr, size, 0, "b")    # [b, _, _, _, _]  size 1
-    size = insert_at(arr, size, 0, "a")    # [a, b, _, _, _]  size 2
-
-Declared in the bylaw: "arrays" (CS2101, AI 2020 p. 44), and "the basics of
-algorithmic analysis" (IS122, SWE 2013 p. 38; Medical Informatics 2014 p. 35).
-"""
 
 from __future__ import annotations
 
 from dsa.array import Array
 
 
-# -- reading: no element moves ----------------------------------------------
-
-
 def find(arr, target, size=None):
-    """Index of the first slot equal to `target`, or -1. Linear search.
+    if size is None:
+        size = len(arr)
 
-    Only the first `size` slots are searched (all of them when size is None).
+    for i in range(size):
+        if arr[i] == target:
+            return i
 
-    find(Array.from_values([4, 7, 7]), 7) -> 1
-
-    Best case O(1), worst case O(n). Which inputs give each?
-    """
-    raise NotImplementedError
+    return -1
 
 
 def is_sorted(arr, size=None):
-    """True when the first `size` slots are in non-decreasing order.
+    if size is None:
+        size = len(arr)
 
-    Empty and one-element arrays are sorted. Target: O(n), and stop at the
-    first pair that is out of order.
-    """
-    raise NotImplementedError
+    for i in range(1, size):
+        if arr[i] < arr[i - 1]:
+            return False
 
-
-# -- writing: elements shift ------------------------------------------------
+    return True
 
 
 def insert_at(arr, size, index, value):
-    """Insert `value` at `index` in a partly filled array; return the new size.
+    if size == len(arr):
+        raise OverflowError
 
-    Shift slots index .. size-1 one place RIGHT first — starting from the end,
-    or you overwrite what you have not moved yet.
+    if index < 0 or index > size:
+        raise IndexError
 
-    Raises OverflowError when the array is full (size == len(arr)), and
-    IndexError unless 0 <= index <= size. Inserting at index == size appends.
+    for i in range(size, index, -1):
+        arr[i] = arr[i - 1]
 
-    Target: O(n) — O(size - index) shifts. Inserting at the end costs O(1).
-    """
-    raise NotImplementedError
+    arr[index] = value
+
+    return size + 1
 
 
 def remove_at(arr, size, index):
-    """Remove and return the value at `index` from a partly filled array.
+    if index < 0 or index >= size:
+        raise IndexError
 
-    Shift slots index+1 .. size-1 one place LEFT, then set the slot that is
-    no longer in use to None. The caller's new size is size - 1.
+    value = arr[index]
 
-    Raises IndexError unless 0 <= index < size.
+    for i in range(index, size - 1):
+        arr[i] = arr[i + 1]
 
-    Target: O(n) — O(size - index - 1) shifts.
-    """
-    raise NotImplementedError
+    arr[size - 1] = None
+
+    return value
 
 
 def reverse_in_place(arr):
-    """Reverse the whole array without a second array.
+    left = 0
+    right = len(arr) - 1
 
-    Two indices, one from each end, swapping as they walk towards each other.
-    Target: O(n) time, O(1) extra space.
-    """
-    raise NotImplementedError
+    while left < right:
+        temp = arr[left]
+        arr[left] = arr[right]
+        arr[right] = temp
+
+        left += 1
+        right -= 1
 
 
 def rotate_left(arr, k):
-    """Move every element k places to the left, in place, wrapping around.
+    n = len(arr)
 
-    [1, 2, 3, 4, 5] rotated by 2 -> [3, 4, 5, 1, 2]. k may exceed len(arr).
+    if n == 0:
+        return
 
-    Target: O(n) time and O(1) extra space. Hint: three reversals. Write a
-    helper that reverses the slots between two indices.
-    """
-    raise NotImplementedError
+    k = k % n
 
+    def reverse(start, end):
+        while start < end:
+            temp = arr[start]
+            arr[start] = arr[end]
+            arr[end] = temp
 
-# -- making new arrays ------------------------------------------------------
+            start += 1
+            end -= 1
+
+    reverse(0, k - 1)
+    reverse(k, n - 1)
+    reverse(0, n - 1)
 
 
 def resized(arr, new_length):
-    """A NEW Array of `new_length` slots holding arr's values from index 0.
+    result = Array(new_length)
 
-    Values that do not fit are dropped; extra slots are None. `arr` is not
-    changed. This is the move a dynamic array makes when it fills up.
+    for i in range(min(len(arr), new_length)):
+        result[i] = arr[i]
 
-    Target: O(new_length).
-    """
-    raise NotImplementedError
+    return result
 
 
 def merge_sorted(a, b):
-    """A NEW Array holding every value of the sorted arrays a and b, sorted.
+    result = Array(len(a) + len(b))
 
-    Walk both with one index each, always taking the smaller front value.
-    Target: O(len(a) + len(b)). This is half of merge sort (Week 10).
-    """
-    raise NotImplementedError
+    i = 0
+    j = 0
+    k = 0
 
+    while i < len(a) and j < len(b):
+        if a[i] <= b[j]:
+            result[k] = a[i]
+            i += 1
+        else:
+            result[k] = b[j]
+            j += 1
 
-# -- two dimensions in one --------------------------------------------------
+        k += 1
+
+    while i < len(a):
+        result[k] = a[i]
+        i += 1
+        k += 1
+
+    while j < len(b):
+        result[k] = b[j]
+        j += 1
+        k += 1
+
+    return result
 
 
 def transpose_flat(arr, rows, cols):
-    """Transpose a rows x cols matrix stored flat, row by row, in `arr`.
+    if len(arr) != rows * cols:
+        raise ValueError
 
-    Element (r, c) lives at index r * cols + c ("row-major order"). Return a
-    NEW Array holding the cols x rows transpose, also row-major.
+    result = Array(rows * cols)
 
-    transpose_flat(Array.from_values([1, 2, 3,
-                                      4, 5, 6]), 2, 3)
-        -> Array([1, 4, 2, 5, 3, 6])
+    for r in range(cols):
+        for c in range(rows):
+            result[r * rows + c] = arr[c * cols + r]
 
-    Raises ValueError when len(arr) != rows * cols. Target: O(rows * cols).
-    """
-    raise NotImplementedError
+    return result
