@@ -1,46 +1,13 @@
-"""Graphs, and the two searches that walk them.
-
-A graph is just nodes and the edges between them — the most general structure
-in the course. A linked list is a graph. A tree is a graph. A road network, a
-social network, a dependency graph and a maze are all the same thing wearing
-different clothes, which is why this is the last structure we build.
-
-Two representations, deliberately paired so you can measure the trade-off
-yourself, the way `SlowQueue` and `CircularQueue` are paired in `dsa/queue.py`:
-
-    Graph        adjacency list    O(V + E) space   neighbours in O(degree)
-    MatrixGraph  adjacency matrix  O(V^2) space     has_edge in O(1)
-
-Sparse graph? The list wins, usually by a lot. Dense graph, or you ask
-"is there an edge?" constantly? The matrix earns its space.
-
-Declared in the bylaw: "graphs" and "graph searches" (CS2101, AI 2020 p. 44;
-IS122, SWE 2013 p. 38 and Medical Informatics 2014 p. 35).
-
-Neither representation uses Python's `dict`, `list` or `set` for storage: the
-adjacency list is your own `ChainingHashMap` (Week 13) from each node to a
-`DynamicArray` (Week 4) of its neighbours, and the matrix is a `DynamicArray` of
-rows. The searches follow the same rule for their working storage — your
-`CircularQueue` for BFS, your `Stack` for iterative DFS, your hash map for the
-set of visited nodes. Lists are only for handing results back.
-
-Draw one:
-
-    from viz.draw import draw_graph
-    draw_graph(to_networkx(g), highlight_nodes=bfs(g, "A"))
-"""
 
 from __future__ import annotations
 
 from dsa.dynamic_array import DynamicArray
 from dsa.hashmap import ChainingHashMap
+from dsa.queue import CircularQueue
+from dsa.stack import Stack
 
 
 def to_networkx(graph):
-    """Convert to a networkx graph for `viz.draw.draw_graph`.
-
-    Given to you — the conversion is plumbing, not the lesson.
-    """
     import networkx as nx
 
     result = nx.DiGraph() if graph.directed else nx.Graph()
@@ -50,62 +17,72 @@ def to_networkx(graph):
 
 
 class Graph:
-    """Adjacency list: a mapping from each node to the nodes it reaches.
-
-    The mapping is your own `ChainingHashMap`; each value is a `DynamicArray`
-    of neighbours, in the order the edges were added. A hash map hands its keys
-    back in bucket order, which changes from run to run for strings, so the
-    nodes are also kept in `_order`, in the order they were added: that makes
-    `nodes()`, and every search that loops over it, give the same answer every
-    time.
-    """
 
     def __init__(self, directed=False):
         self.directed = directed
-        self._adjacent = ChainingHashMap()   # node -> DynamicArray of nodes
-        self._order = DynamicArray()         # nodes, in the order they were added
+        self._adjacent = ChainingHashMap()
+        self._order = DynamicArray()
+        self._position = ChainingHashMap()
 
     def add_node(self, node):
-        """Add an isolated node. Adding one twice must not wipe its edges.
-
-        Target: O(1).
-        """
-        raise NotImplementedError
+        if node not in self._adjacent:
+            self._adjacent[node] = DynamicArray()
+            self._position[node] = len(self._order)
+            self._order.append(node)
 
     def add_edge(self, source, target):
-        """Connect two nodes, adding either if it is missing. Target: O(1).
+        self.add_node(source)
+        self.add_node(target)
 
-        In an undirected graph this records the edge in **both** directions.
-        """
-        raise NotImplementedError
+        if target not in self._adjacent[source]:
+            self._adjacent[source].append(target)
+
+        if not self.directed:
+            if source not in self._adjacent[target]:
+                self._adjacent[target].append(source)
 
     def neighbours(self, node):
-        """The nodes reachable from `node` in one step, as a list.
+        if node not in self._adjacent:
+            raise KeyError(node)
 
-        Raises KeyError when the node is not in the graph.
-        Target: O(degree).
-        """
-        raise NotImplementedError
+        result = []
+
+        for neighbour in self._adjacent[node]:
+            result.append(neighbour)
+
+        return result
 
     def has_edge(self, source, target):
-        """True when an edge runs from source to target. Target: O(degree)."""
-        raise NotImplementedError
+        if source not in self._adjacent:
+            raise KeyError(source)
+
+        return target in self._adjacent[source]
 
     def nodes(self):
-        """All nodes, as a list, in the order they were added. Target: O(V)."""
-        raise NotImplementedError
+        result = []
+
+        for node in self._order:
+            result.append(node)
+
+        return result
 
     def edges(self):
-        """All edges as (source, target) pairs. Target: O(V + E).
+        result = []
 
-        In an undirected graph report each edge **once**, not once per
-        direction.
-        """
-        raise NotImplementedError
+        for source in self._order:
+            for target in self._adjacent[source]:
+                if self.directed:
+                    result.append((source, target))
+                elif self._position[source] <= self._position[target]:
+                    result.append((source, target))
+
+        return result
 
     def degree(self, node):
-        """How many edges leave `node`. Target: O(1) or O(degree)."""
-        raise NotImplementedError
+        if node not in self._adjacent:
+            raise KeyError(node)
+
+        return len(self._adjacent[node])
 
     def __len__(self):
         return len(self._adjacent)
@@ -119,47 +96,99 @@ class Graph:
 
 
 class MatrixGraph:
-    """Adjacency matrix: a V x V grid of booleans.
-
-    Same contract as `Graph`, so the tests run against both. O(1) to ask
-    whether an edge exists; O(V^2) memory whether you use it or not.
-    """
 
     def __init__(self, directed=False):
         self.directed = directed
-        self._index = ChainingHashMap()   # node -> row/column number
-        self._order = DynamicArray()      # row/column number -> node
-        self._matrix = DynamicArray()     # one DynamicArray of bools per row
+        self._index = ChainingHashMap()
+        self._order = DynamicArray()
+        self._matrix = DynamicArray()
 
     def add_node(self, node):
-        """Add a node, growing the matrix by one row and one column. O(V)."""
-        raise NotImplementedError
+        if node not in self._index:
+            index = len(self._order)
+
+            self._index[node] = index
+            self._order.append(node)
+
+            for row in self._matrix:
+                row.append(False)
+
+            new_row = DynamicArray()
+
+            for i in range(index + 1):
+                new_row.append(False)
+
+            self._matrix.append(new_row)
 
     def add_edge(self, source, target):
-        """Set the cell (and its mirror, when undirected). O(1) after lookup."""
-        raise NotImplementedError
+        self.add_node(source)
+        self.add_node(target)
+
+        i = self._index[source]
+        j = self._index[target]
+
+        self._matrix[i][j] = True
+
+        if not self.directed:
+            self._matrix[j][i] = True
 
     def neighbours(self, node):
-        """Scan the node's row. Target: **O(V)** — this is the cost of the
-        matrix, and the reason traversals are slower on it.
-        """
-        raise NotImplementedError
+        if node not in self._index:
+            raise KeyError(node)
+
+        result = []
+        index = self._index[node]
+
+        for i in range(len(self._order)):
+            if self._matrix[index][i]:
+                result.append(self._order[i])
+
+        return result
 
     def has_edge(self, source, target):
-        """One cell lookup. Target: **O(1)** — this is the matrix's prize."""
-        raise NotImplementedError
+        if source not in self._index:
+            raise KeyError(source)
+
+        if target not in self._index:
+            raise KeyError(target)
+
+        i = self._index[source]
+        j = self._index[target]
+
+        return self._matrix[i][j]
 
     def nodes(self):
-        """All nodes, as a list, in the order they were added. Target: O(V)."""
-        raise NotImplementedError
+        result = []
+
+        for node in self._order:
+            result.append(node)
+
+        return result
 
     def edges(self):
-        """All edges as (source, target) pairs, each once. Target: O(V^2)."""
-        raise NotImplementedError
+        result = []
+        n = len(self._order)
+
+        for i in range(n):
+            for j in range(n):
+                if self._matrix[i][j]:
+                    if self.directed or i <= j:
+                        result.append((self._order[i], self._order[j]))
+
+        return result
 
     def degree(self, node):
-        """How many edges leave `node`. Target: O(V)."""
-        raise NotImplementedError
+        if node not in self._index:
+            raise KeyError(node)
+
+        index = self._index[node]
+        count = 0
+
+        for i in range(len(self._order)):
+            if self._matrix[index][i]:
+                count += 1
+
+        return count
 
     def __len__(self):
         return len(self._order)
@@ -172,88 +201,222 @@ class MatrixGraph:
         return f"MatrixGraph({kind}, {len(self._order)} nodes)"
 
 
-# -- the searches ---------------------------------------------------------
-# Both work on either representation: they only ever call .neighbours().
-
-
 def bfs(graph, start):
-    """Breadth-first: visit `start`, then everything one step away, and so on.
+    if start not in graph:
+        raise KeyError(start)
 
-    Returns the nodes in visit order, as a list. Target: O(V + E).
+    visited = ChainingHashMap()
+    queue = CircularQueue()
+    result = []
 
-    Needs a **queue**. Because it expands in rings, the first time it reaches a
-    node it has arrived by a shortest path — which `shortest_path_unweighted`
-    below depends on.
-    """
-    raise NotImplementedError
+    visited[start] = True
+    queue.enqueue(start)
+
+    while len(queue) > 0:
+        node = queue.dequeue()
+        result.append(node)
+
+        for neighbour in graph.neighbours(node):
+            if neighbour not in visited:
+                visited[neighbour] = True
+                queue.enqueue(neighbour)
+
+    return result
 
 
 def dfs(graph, start):
-    """Depth-first, recursively: follow one path to its end, then back up.
+    if start not in graph:
+        raise KeyError(start)
 
-    Returns the nodes in visit order, as a list. Target: O(V + E).
+    visited = ChainingHashMap()
+    result = []
 
-    Visit neighbours in the order `graph.neighbours()` returns them. The call
-    stack is doing the bookkeeping for you here — that is the whole difference
-    from the next function.
-    """
-    raise NotImplementedError
+    def visit(node):
+        visited[node] = True
+        result.append(node)
+
+        for neighbour in graph.neighbours(node):
+            if neighbour not in visited:
+                visit(neighbour)
+
+    visit(start)
+
+    return result
 
 
 def dfs_iterative(graph, start):
-    """The same walk, with your own stack instead of the call stack.
+    if start not in graph:
+        raise KeyError(start)
 
-    Returns the nodes in visit order, as a list. Target: O(V + E).
+    visited = ChainingHashMap()
+    stack = Stack()
+    result = []
 
-    Worth writing because it shows what recursion *was* doing, and because it
-    survives graphs deeper than Python's recursion limit. To match `dfs`
-    exactly, push neighbours in reverse so the first one comes off first.
-    """
-    raise NotImplementedError
+    stack.push(start)
+
+    while len(stack) > 0:
+        node = stack.pop()
+
+        if node not in visited:
+            visited[node] = True
+            result.append(node)
+
+            neighbours = graph.neighbours(node)
+
+            for i in range(len(neighbours) - 1, -1, -1):
+                if neighbours[i] not in visited:
+                    stack.push(neighbours[i])
+
+    return result
 
 
 def shortest_path_unweighted(graph, start, goal):
-    """A shortest path from start to goal, as a list of nodes.
+    if start not in graph:
+        raise KeyError(start)
 
-    Returns [start, ..., goal], or None when goal is unreachable.
-    shortest_path_unweighted(g, "A", "A") -> ["A"]. Target: O(V + E).
+    if goal not in graph:
+        raise KeyError(goal)
 
-    BFS, but remember which node you came from, then walk those links
-    backwards. "Shortest" means fewest edges — no weights in this course.
-    """
-    raise NotImplementedError
+    visited = ChainingHashMap()
+    parent = ChainingHashMap()
+    queue = CircularQueue()
+
+    visited[start] = True
+    parent[start] = None
+    queue.enqueue(start)
+
+    while len(queue) > 0:
+        node = queue.dequeue()
+
+        if node == goal:
+            path = []
+            current = goal
+
+            while current is not None:
+                path.append(current)
+                current = parent[current]
+
+            path.reverse()
+            return path
+
+        for neighbour in graph.neighbours(node):
+            if neighbour not in visited:
+                visited[neighbour] = True
+                parent[neighbour] = node
+                queue.enqueue(neighbour)
+
+    return None
 
 
 def connected_components(graph):
-    """Group the nodes of an undirected graph into connected sets.
+    if graph.directed:
+        raise ValueError("Graph must be undirected")
 
-    Returns a list of lists. Target: O(V + E).
+    visited = ChainingHashMap()
+    components = []
 
-    Start a search from every node not yet seen; each search gives one
-    component.
-    """
-    raise NotImplementedError
+    for start in graph.nodes():
+        if start not in visited:
+            component = []
+            queue = CircularQueue()
+
+            visited[start] = True
+            queue.enqueue(start)
+
+            while len(queue) > 0:
+                node = queue.dequeue()
+                component.append(node)
+
+                for neighbour in graph.neighbours(node):
+                    if neighbour not in visited:
+                        visited[neighbour] = True
+                        queue.enqueue(neighbour)
+
+            components.append(component)
+
+    return components
 
 
 def has_cycle(graph):
-    """True when the graph contains a cycle. Target: O(V + E).
+    visited = ChainingHashMap()
 
-    The two cases genuinely differ:
-      * undirected — a visited neighbour that is not the node you came from
-      * directed   — a node currently on the recursion stack (grey), which is
-                     not the same as merely visited (black)
-    """
-    raise NotImplementedError
+    if graph.directed:
+        active = ChainingHashMap()
+
+        def visit(node):
+            visited[node] = True
+            active[node] = True
+
+            for neighbour in graph.neighbours(node):
+                if neighbour in active:
+                    return True
+
+                if neighbour not in visited:
+                    if visit(neighbour):
+                        return True
+
+            del active[node]
+            return False
+
+        for node in graph.nodes():
+            if node not in visited:
+                if visit(node):
+                    return True
+
+        return False
+
+    def visit(node, parent):
+        visited[node] = True
+
+        for neighbour in graph.neighbours(node):
+            if neighbour not in visited:
+                if visit(neighbour, node):
+                    return True
+            elif neighbour != parent:
+                return True
+
+        return False
+
+    for node in graph.nodes():
+        if node not in visited:
+            if visit(node, None):
+                return True
+
+    return False
 
 
 def topological_sort(graph):
-    """Order a directed acyclic graph so every edge points forwards.
+    if not graph.directed:
+        raise ValueError("Graph must be directed")
 
-    Returns a list of nodes, or None when the graph has a cycle (no valid
-    order exists). Target: O(V + E).
+    indegree = ChainingHashMap()
 
-    This is what resolves build dependencies, course prerequisites and package
-    installs. Any valid order is accepted. Raises ValueError on an undirected
-    graph, where "forwards" means nothing.
-    """
-    raise NotImplementedError
+    for node in graph.nodes():
+        indegree[node] = 0
+
+    for node in graph.nodes():
+        for neighbour in graph.neighbours(node):
+            indegree[neighbour] += 1
+
+    queue = CircularQueue()
+
+    for node in graph.nodes():
+        if indegree[node] == 0:
+            queue.enqueue(node)
+
+    result = []
+
+    while len(queue) > 0:
+        node = queue.dequeue()
+        result.append(node)
+
+        for neighbour in graph.neighbours(node):
+            indegree[neighbour] -= 1
+
+            if indegree[neighbour] == 0:
+                queue.enqueue(neighbour)
+
+    if len(result) != len(graph):
+        return None
+
+    return result
